@@ -29,7 +29,7 @@ assert icon[17] == 40
 assert len(icon) == 18 + 128 * 128 * 4
 
 crop_files = {path.name: path for path in (root / 'AggeMinimap/Masks').glob('*.tga')}
-assert set(crop_files) == {f'{axis}{span}.tga' for axis in ('W', 'T') for span in range(114, 256, 2)}
+assert set(crop_files) == {f'{axis}{span}.tga' for axis in ('W', 'T') for span in range(64, 256, 2)}
 for name, path in crop_files.items():
     data = path.read_bytes()
     assert data[2] == 10 and data[16:18] == bytes([32, 40])

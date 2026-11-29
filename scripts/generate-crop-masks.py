@@ -17,7 +17,9 @@ def encode(pixels):
         start = end
     return result
 
-for span in range(114, 256, 2):
+# The narrowest supported ratio is 100:400, or 64 of 256 pixels.
+spans = range(64, size, 2)
+for span in spans:
     margin = (size - span) // 2
     for axis in ('W', 'T'):
         header = bytearray(18)
@@ -27,4 +29,4 @@ for span in range(114, 256, 2):
                   for y in range(size) for x in range(size)]
         data = b''.join(encode(pixels[y * size:(y + 1) * size]) for y in range(size))
         (destination / f'{axis}{span}.tga').write_bytes(header + data)
-print('Generated 142 centered rectangular masks (RLE TGA).')
+print(f'Generated {2 * len(spans)} centered rectangular masks (RLE TGA).')

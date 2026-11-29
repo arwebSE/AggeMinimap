@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.9
+
+- Resize the minimap from 100 to 400 px per side. The chain control between the sliders toggles the aspect lock. Header spacing now goes down to −80 px.
+- Hide the day/night icon, resize it from 50% to 150%, or choose its position from a dropdown. The zoom button position also uses a dropdown.
+- Disable the right-click settings shortcut if you prefer. `/amm` still opens settings.
+- Turn off custom terrain rendering to use Blizzard's terrain on wide maps. Native terrain can require an inset near the screen edge.
+- Reorganize settings and group the minimap icon compatibility fix under Map Icons.
+
 ## 1.3.8
 
 - Keep wide maps in place when entering buildings. The indoor minimap uses a centered native square and fills the surrounding area with black to match the indoor background.

@@ -86,6 +86,11 @@ local function Region()
         CreateFontString = function() return Region() end,
         EnableMouse = function(self, value) self.mouseEnabled = value end,
         SetColorTexture = function() end,
+        CreateLine = function()
+            local line = Region()
+            line.SetStartPoint, line.SetEndPoint, line.SetThickness = function() end, function() end, function() end
+            return line
+        end,
         SetFrameLevel = function(self, level) self.level = level end,
         RegisterEvent = function(self, event) self.events[event] = true end,
         UnregisterEvent = function(self, event) self.events[event] = nil end,
@@ -122,6 +127,19 @@ function CreateFrame(kind, name, parent, template)
         _G[name .. 'Low'] = Region()
         _G[name .. 'High'] = Region()
         _G[name .. 'Text'] = Region()
+    end
+    if template == 'WowStyle1DropdownTemplate' then
+        function f:GenerateMenu()
+            self.choices, self.selected = {}, nil
+            self.menuGenerator(self, {CreateRadio = function(_, _, isSelected, select, value)
+                self.choices[value] = function() select(value) end
+                if isSelected(value) then self.selected = value end
+            end})
+        end
+        function f:SetupMenu(generator)
+            self.menuGenerator = generator
+            self:GenerateMenu()
+        end
     end
     f.parent = parent
     if parent and parent.children then table.insert(parent.children, f) end
@@ -302,7 +320,7 @@ for _, frame in ipairs(frames) do
         assert(not AggeMinimapSettings.moving)
     end
 end
-assert(AggeMinimapSpacing.low == -20 and AggeMinimapSpacing.high == 40)
+assert(AggeMinimapSpacing.low == -80 and AggeMinimapSpacing.high == 40)
 assert(AggeMinimapLinkAspect.selected, 'aspect ratio must be linked by default')
 AggeMinimapSpacing:SetValue(12)
 assert(AggeMinimapDB.spacing == 12)
@@ -360,16 +378,16 @@ local function CheckSingleRow()
     assert(frames[2].width == viewport.width + 2 and frames[2].height == viewport.height + 2, 'border must follow visible dimensions')
     assert(#frames[2].points == 1 and frames[2].points[1][1] == 'CENTER' and frames[2].points[1][2] == Minimap)
 end
-for _, size in ipairs({160, 198, 260, 360}) do
+for _, size in ipairs({100, 198, 260, 400}) do
     for _, scale in ipairs({0.5, 1, 1.5, 2}) do
         AggeMinimapDB.size = size
         MinimapCluster:SetEditModeScale(scale)
         for _, underneath in ipairs({false, true}) do
             MinimapCluster:SetHeaderUnderneath(underneath)
             for _, corner in ipairs({'TOPLEFT', 'TOPRIGHT', 'BOTTOMLEFT', 'BOTTOMRIGHT'}) do
-                _G['AggeMinimapsunCorner' .. corner]:OnClick()
+                AggeMinimapsunCorner.choices[corner]()
                 for _, side in ipairs({'LEFT', 'RIGHT', 'TOP', 'BOTTOM'}) do
-                    _G['AggeMinimapzoomSide' .. side]:OnClick()
+                    AggeMinimapzoomSide.choices[side]()
                     CheckSingleRow()
                 end
             end
@@ -384,12 +402,12 @@ InstallSettings()
 Fire('ADDON_LOADED', 'Blizzard_Settings_Shared')
 assert(categoryCount == 1 and not AggeMinimapOptions.shown)
 AggeMinimapOptions:Show()
-assert(AggeMinimapOptionssunCornerBOTTOMRIGHT.selected)
-AggeMinimapOptionssunCornerTOPRIGHT:OnClick()
+assert(AggeMinimapOptionssunCorner.selected == 'BOTTOMRIGHT')
+AggeMinimapOptionssunCorner.choices.TOPRIGHT()
 assert(AggeMinimapDB.sunCorner == 'TOPRIGHT')
-assert(AggeMinimapsunCornerTOPRIGHT.selected)
+assert(AggeMinimapsunCorner.selected == 'TOPRIGHT')
 combat = true
-AggeMinimapOptionszoomSideRIGHT:OnClick()
+AggeMinimapOptionszoomSide.choices.RIGHT()
 assert(Minimap.ZoomIn.points[1][3] == 'BOTTOM', 'position changes must wait for combat to end')
 combat = false
 Fire('PLAYER_REGEN_ENABLED')
@@ -411,16 +429,16 @@ assert(MinimapCluster.MinimapContainer.width == 300 and MinimapCluster.MinimapCo
 AggeMinimapOptionsLinkAspect:OnClick()
 AggeMinimapHeight:SetValue(240)
 assert(MinimapCluster.MinimapContainer.width == 360 and MinimapCluster.MinimapContainer.height == 240, 'link must preserve the current 3:2 ratio')
-AggeMinimapWidth:SetValue(160)
-assert(MinimapCluster.MinimapContainer.width == 240 and MinimapCluster.MinimapContainer.height == 160, 'linked minimum must constrain both dimensions')
-AggeMinimapHeight:SetValue(360)
-assert(MinimapCluster.MinimapContainer.width == 360 and MinimapCluster.MinimapContainer.height == 240, 'linked maximum must constrain both dimensions')
+AggeMinimapWidth:SetValue(100)
+assert(MinimapCluster.MinimapContainer.width == 150 and MinimapCluster.MinimapContainer.height == 100, 'linked minimum must constrain both dimensions')
+AggeMinimapHeight:SetValue(400)
+assert(MinimapCluster.MinimapContainer.width == 400 and MinimapCluster.MinimapContainer.height == 267, 'linked maximum must constrain both dimensions')
 AggeMinimapLinkAspect:OnClick()
 AggeMinimapWidth:SetValue(160)
 AggeMinimapHeight:SetValue(360)
 for _, scale in ipairs({0.5, 1, 2}) do
     MinimapCluster:SetEditModeScale(scale)
-    for _, spacing in ipairs({-20, -5, 0, 40}) do
+    for _, spacing in ipairs({-80, -20, 0, 40}) do
         AggeMinimapSpacing:SetValue(spacing)
         for _, underneath in ipairs({false, true}) do
             MinimapCluster:SetHeaderUnderneath(underneath)
@@ -430,7 +448,12 @@ for _, scale in ipairs({0.5, 1, 2}) do
             assert(MinimapCluster.width == viewport.width * scale + 2 * outerSpacing, 'selection must exclude hidden horizontal margins')
             assert(math.abs(MinimapCluster.height - (viewport.height * scale + rowHeight + 2 * outerSpacing + math.max(spacing, -rowHeight))) < 0.001,
                 'selection must contain only the visible map and header')
-            local mapTop = -MinimapCluster.MinimapContainer.points[1][5] * scale - (Minimap.height - MinimapCluster.MinimapContainer.height) / 2 * scale
+            local visibleTop = -viewport.points[1][5] * scale
+            local rowTop = -MinimapCluster.Tracking.points[1][5] * MinimapCluster.Tracking.scale
+            local appliedGap = underneath and rowTop - (visibleTop + viewport.height * scale)
+                or visibleTop - (rowTop + rowHeight)
+            assert(math.abs(appliedGap - spacing) < 0.001, 'header must respect the entire spacing range')
+            local mapTop = visibleTop - (Minimap.height - viewport.height) / 2 * scale
             local clamp = MinimapCluster.clampInsets
             assert(mapTop >= -clamp[3] - 0.001 and mapTop + Minimap.height * scale <= MinimapCluster.height - clamp[4] + 0.001,
                 'screen clamping must still contain the native canvas')
@@ -445,7 +468,7 @@ combat = false
 Fire('PLAYER_REGEN_ENABLED')
 assert(MinimapCluster.MinimapContainer.width == 210 and Minimap.height == 360)
 AggeMinimapSpacing:SetValue(-100)
-assert(AggeMinimapDB.spacing == -20)
+assert(AggeMinimapDB.spacing == -80)
 Fire('PLAYER_ENTERING_WORLD')
 assert(AggeMinimapWidth.value == 210 and AggeMinimapHeight.value == 360 and not AggeMinimapLinkAspect.selected,
     'saved rectangle and link state must survive refresh')
@@ -454,7 +477,7 @@ AggeMinimapOptionsResetDefaults:OnClick()
 assert(AggeMinimapDB.width == 200 and AggeMinimapDB.height == 200 and AggeMinimapDB.spacing == 0)
 assert(AggeMinimapDB.size == nil and AggeMinimapLinkAspect.selected)
 assert(AggeMinimapWidth.value == 200 and AggeMinimapOptionsHeight.value == 200, 'reset must sync both settings views')
-assert(AggeMinimapsunCornerTOPLEFT.selected and AggeMinimapzoomSideLEFT.selected)
+assert(AggeMinimapsunCorner.selected == 'TOPLEFT' and AggeMinimapzoomSide.selected == 'LEFT')
 assert(MinimapCluster.MinimapContainer.width == 210 and Minimap.height == 360, 'reset must defer layout in combat')
 combat = false
 Fire('PLAYER_REGEN_ENABLED')
@@ -485,13 +508,17 @@ assert(Minimap.zoomUpdates == refreshes + 2, 'repeated layouts must not refresh 
 assert(pinRefreshes == 1, 'pin placement must be refreshed once for a changed layout')
 LibStub = nil
 AggeMinimapLinkAspect:OnClick()
-for _, dimensions in ipairs({{360, 160}, {160, 360}, {300, 200}, {200, 300}}) do
+for _, dimensions in ipairs({{400, 100}, {100, 400}, {300, 200}, {200, 300}}) do
     AggeMinimapWidth:SetValue(dimensions[1])
     AggeMinimapHeight:SetValue(dimensions[2])
     local canvas = math.max(dimensions[1], dimensions[2])
     assert(Minimap.renderWidth == canvas and Minimap.renderHeight == canvas,
         'wide and tall rectangles must refresh both render dimensions')
     assert(Minimap:GetZoom() == 5, 'rectangle resizing must preserve zoom')
+    if canvas == 400 then
+        local axis = dimensions[1] > dimensions[2] and 'W' or 'T'
+        assert(Minimap.mask:match(axis .. '64%.tga$'), 'the 4:1 extreme needs the narrowest crop mask')
+    end
     CheckSingleRow()
 end
 AggeMinimapOptions:Hide()
@@ -618,6 +645,25 @@ Fire('PLAYER_REGEN_ENABLED')
 assert(Minimap.questRingAlpha == 1 and not AggeMinimapQuestAreaFix.checked)
 AggeMinimapResetDefaults:OnClick()
 assert(not AggeMinimapDB.questAreaFix)
+
+assert(AggeMinimapShowDayNight.checked and MinimapCluster.DielFrame.shown)
+AggeMinimapShowDayNight:SetChecked(false)
+AggeMinimapShowDayNight:OnClick()
+Fire('PLAYER_ENTERING_WORLD')
+assert(not MinimapCluster.DielFrame.shown and not AggeMinimapOptionsShowDayNight.checked)
+AggeMinimapOptionsDayNightSize:SetValue(75)
+assert(MinimapCluster.DielFrame.scale == 0.75 * MinimapCluster.MinimapContainer.scale)
+assert(AggeMinimapDayNightSize.value == 75 and not MinimapCluster.DielFrame.shown)
+AggeMinimapOptionsRightClickSettings:SetChecked(false)
+AggeMinimapOptionsRightClickSettings:OnClick()
+AggeMinimapSettings:Hide()
+Minimap:OnMouseUp('RightButton')
+assert(not AggeMinimapSettings.shown and not AggeMinimapRightClickSettings.checked)
+SlashCmdList.AGGEMINIMAP()
+assert(AggeMinimapSettings.shown)
+AggeMinimapResetDefaults:OnClick()
+assert(MinimapCluster.DielFrame.shown and AggeMinimapRightClickSettings.checked)
+assert(AggeMinimapDayNightSize.value == 100 and MinimapCluster.DielFrame.scale == MinimapCluster.MinimapContainer.scale)
 
 AggeMinimapOptionsRectanglePreset:OnClick()
 assert(AggeMinimapRectanglePreset.selected and AggeMinimapLinkAspect.selected)

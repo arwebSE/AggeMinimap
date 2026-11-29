@@ -56,6 +56,7 @@ function addon.CreateTerrainRenderer(applyMode)
         or not C_Minimap.GetDrawGroundTextures or not C_Minimap.GetViewRadius then return end
 
     local mode, previousGround
+    local useCustomTerrain
     local layer, tiles, driver
     local lastWidth, lastHeight, lastX, lastY, lastIDs, lastRadius
 
@@ -100,9 +101,6 @@ function addon.CreateTerrainRenderer(applyMode)
         layer:SetFrameLevel(math.max(0, Minimap:GetFrameLevel() - 1))
         layer:Hide()
         tiles = {}
-        for i = 1, 9 do
-            tiles[i] = {texture = layer:CreateTexture(nil, "BACKGROUND")}
-        end
     end
 
     local function DrawTerrain(viewport, width, height, x, y, ids, radius)
@@ -117,9 +115,13 @@ function addon.CreateTerrainRenderer(applyMode)
         for row = math.floor(top), math.ceil(bottom) - 1 do
             for col = math.floor(left), math.ceil(right) - 1 do
                 local id = col >= 0 and col < 64 and row >= 0 and row < 64 and ids[col * 64 + row]
+                if not id then return false end
                 count = count + 1
                 local tile = tiles[count]
-                if not id or not tile then return false end
+                if not tile then
+                    tile = {texture = layer:CreateTexture(nil, "BACKGROUND")}
+                    tiles[count] = tile
+                end
                 local texture = tile.texture
                 if tile.id ~= id then
                     if texture:SetTexture(id) == false then return false end
@@ -147,14 +149,16 @@ function addon.CreateTerrainRenderer(applyMode)
                     SetRenderMode("indoor")
                     return
                 end
-                local x, y, ids, radius = GetGroundPosition()
-                if x then
-                    if mode == "outdoor" and width == lastWidth and height == lastHeight
-                        and x == lastX and y == lastY and ids == lastIDs and radius == lastRadius then return end
-                    if DrawTerrain(viewport, width, height, x, y, ids, radius) then
-                        lastWidth, lastHeight, lastX, lastY, lastIDs, lastRadius = width, height, x, y, ids, radius
-                        SetRenderMode("outdoor")
-                        return
+                if useCustomTerrain then
+                    local x, y, ids, radius = GetGroundPosition()
+                    if x then
+                        if mode == "outdoor" and width == lastWidth and height == lastHeight
+                            and x == lastX and y == lastY and ids == lastIDs and radius == lastRadius then return end
+                        if DrawTerrain(viewport, width, height, x, y, ids, radius) then
+                            lastWidth, lastHeight, lastX, lastY, lastIDs, lastRadius = width, height, x, y, ids, radius
+                            SetRenderMode("outdoor")
+                            return
+                        end
                     end
                 end
             end
@@ -179,7 +183,8 @@ function addon.CreateTerrainRenderer(applyMode)
         if not mode and stopAfterFallback then driver:Hide() end
     end
 
-    return function(wide)
+    return function(wide, customTerrainEnabled)
+        useCustomTerrain = customTerrainEnabled
         if wide and not driver then
             driver = CreateFrame("Frame")
             driver:SetScript("OnUpdate", Tick)

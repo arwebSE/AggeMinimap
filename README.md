@@ -15,16 +15,20 @@ A clean square or rectangular minimap for **WoW Forever**.
 
 </details>
 
-- Separate width and height sliders, linked by default, plus spacing from −20 to 40 px.
+- Separate width and height sliders from 100 to 400 px, linked by default, plus spacing from −80 to 40 px.
 - Compact header above or below the map.
 - Default-on **Minimap icon compatibility fix** for draggable buttons that use circular positioning. Hover the setting for details; turn it off if an addon needs its own layout.
 - Move and scale with Blizzard Edit Mode.
 
 Right-click the minimap, type **`/amm`**, or open **Options → AddOns → AggeMinimap** for settings. Defaults are **200 × 200** with **0 px spacing**; use **Reset defaults** to restore them.
 
+Use **Show day/night icon** to hide or show the sun and moon. Adjust **Day/night icon size** from 50% to 150%, with 100% as the default. Turn off **Right-click to open settings** to disable that shortcut. The icon and shortcut are on by default.
+
 For **Forever 1.60.1**. Use one minimap skin at a time.
 
 Wide maps automatically draw terrain across the full rectangle outdoors in supported zones with Rotate Minimap off. They can sit against the top or bottom edge. Blizzard's markers and pings use a centered square and may appear at its edge when their locations are farther away. HereBeDragons waypoints can use the full rectangle. Other layouts use the native terrain renderer. Cropped native rectangles need an inset along their cropped edges.
+
+Turn off **Use custom terrain rendering** to use Blizzard's outdoor terrain on wide maps. A wide map may need an inset from the screen edge in this mode.
 
 [Report an issue](https://github.com/arwebSE/AggeMinimap/issues) · [AggeHealBot](https://www.curseforge.com/wow/addons/aggehealbot)
 

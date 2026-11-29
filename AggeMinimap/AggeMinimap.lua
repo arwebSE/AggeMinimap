@@ -11,6 +11,10 @@ local announced = false
 local renderedMap, renderedWidth, renderedHeight, renderedScale
 local hiddenQuestRingMap
 
+local function EnabledByDefault(key)
+    return type(AggeMinimapDB) ~= "table" or AggeMinimapDB[key] ~= false
+end
+
 local function QuestAreaFixEnabled()
     return type(AggeMinimapDB) == "table" and AggeMinimapDB.questAreaFix == true
 end
@@ -150,9 +154,11 @@ local function GetNumberSetting(key, default, minimum, maximum)
     return math.max(minimum, math.min(maximum, math.floor(value + 0.5)))
 end
 
+local minMapDimension, maxMapDimension = 100, 400
 local function GetMapDimension(key)
     -- Preserve the old square-size setting when upgrading an existing profile.
-    return GetNumberSetting(key, GetNumberSetting("size", 200, 160, 360), 160, 360)
+    local legacySize = GetNumberSetting("size", 200, minMapDimension, maxMapDimension)
+    return GetNumberSetting(key, legacySize, minMapDimension, maxMapDimension)
 end
 
 local function IsAspectLinked()
@@ -161,19 +167,20 @@ end
 
 local function SetMapDimension(key, value)
     local width, height = GetMapDimension("width"), GetMapDimension("height")
-    local function Round(number) return math.max(160, math.min(360, math.floor(number + 0.5))) end
+    local minimum, maximum = minMapDimension, maxMapDimension
+    local function Round(number) return math.max(minimum, math.min(maximum, math.floor(number + 0.5))) end
     if IsAspectLinked() then
         local ratio = AggeMinimapDB.aspectRatio
-        if type(ratio) ~= "number" or ratio ~= ratio or ratio < 160 / 360 or ratio > 360 / 160 then
+        if type(ratio) ~= "number" or ratio ~= ratio or ratio < minimum / maximum or ratio > maximum / minimum then
             ratio = width / height
         end
         AggeMinimapDB.aspectRatio = ratio
         -- Limit both dimensions together so the linked ratio survives the bounds.
         if key == "width" then
-            width = math.max(math.max(160, 160 * ratio), math.min(math.min(360, 360 * ratio), value))
+            width = math.max(math.max(minimum, minimum * ratio), math.min(math.min(maximum, maximum * ratio), value))
             height = width / ratio
         else
-            height = math.max(math.max(160, 160 / ratio), math.min(math.min(360, 360 / ratio), value))
+            height = math.max(math.max(minimum, minimum / ratio), math.min(math.min(maximum, maximum / ratio), value))
             width = height * ratio
         end
     elseif key == "width" then
@@ -184,8 +191,13 @@ local function SetMapDimension(key, value)
     AggeMinimapDB.width, AggeMinimapDB.height = Round(width), Round(height)
 end
 
+local minSpacing, maxSpacing = -80, 40
 local function GetSpacing()
-    return GetNumberSetting("spacing", 0, -20, 40)
+    return GetNumberSetting("spacing", 0, minSpacing, maxSpacing)
+end
+
+local function GetDayNightSize()
+    return GetNumberSetting("dayNightSize", 100, 50, 150)
 end
 
 local sunCorners = {"TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"}
@@ -280,16 +292,21 @@ local function ApplyLayout()
     local rowScale = math.min(desiredHeaderScale, width * scale / 198)
     local rowHeight = 23 * rowScale
     local outerSpacing = math.max(0, spacing)
-    local headerGap = math.max(spacing, -rowHeight)
+    local mapHeight = height * scale
+    local mapTop = headerUnderneath and 0 or rowHeight + spacing
+    local rowY = headerUnderneath and mapHeight + spacing or 0
+    local contentTop = math.min(mapTop, rowY)
+    local contentBottom = math.max(mapTop + mapHeight, rowY + rowHeight)
     -- Edit Mode selects the visible map and header, not the hidden canvas.
     local frameWidth = width * scale + 2 * outerSpacing
-    local frameHeight = height * scale + rowHeight + 2 * outerSpacing + headerGap
+    local frameHeight = contentBottom - contentTop + 2 * outerSpacing
+    mapTop = mapTop - contentTop + outerSpacing
+    rowY = rowY - contentTop + outerSpacing
     cluster:SetFixedSize(frameWidth, frameHeight)
     cluster:SetSize(frameWidth, frameHeight)
     cluster:SetHitRectInsets(0, 0, 0, 0)
     -- Keep only the actual native canvas on-screen. Clamp bounds can extend
     -- beyond the selection without reserving a second header-sized margin.
-    local mapTop = outerSpacing + (headerUnderneath and 0 or rowHeight + headerGap)
     clampX = math.max(0, cropX * scale - outerSpacing)
     clampTop = math.max(0, cropY * scale - mapTop)
     clampBottom = math.max(0, mapTop + (height + cropY) * scale - frameHeight)
@@ -321,14 +338,20 @@ local function ApplyLayout()
     if cluster.DielFrame then
         -- This frame belongs to the cluster, so match the map container's
         -- scale explicitly, including Edit Mode scales below one.
-        cluster.DielFrame:SetScale(scale)
+        local iconScale = GetDayNightSize() / 100
+        cluster.DielFrame:SetScale(scale * iconScale)
         cluster.DielFrame:ClearAllPoints()
         local corner = GetPositionSetting("sunCorner", sunCorners, "TOPLEFT")
+        local inset = 4 / iconScale
         cluster.DielFrame:SetPoint(corner, container, corner,
-            corner:find("LEFT") and 4 or -4, corner:find("TOP") and -4 or 4)
+            corner:find("LEFT") and inset or -inset, corner:find("TOP") and -inset or inset)
+        if EnabledByDefault("showDayNight") then
+            cluster.DielFrame:Show()
+        else
+            cluster.DielFrame:Hide()
+        end
     end
 
-    local rowY = headerUnderneath and (height * scale + outerSpacing + headerGap) or outerSpacing
     local rowWidth = width * scale / rowScale
     local gap = 3
     local left, right = 0, rowWidth
@@ -385,7 +408,7 @@ local function ApplyLayout()
             end
         end
     end
-    if refreshTerrain then refreshTerrain(width > height) end
+    if refreshTerrain then refreshTerrain(width > height, EnabledByDefault("customTerrain")) end
 end
 
 if addon and addon.CreateTerrainRenderer then
@@ -396,11 +419,10 @@ if addon and addon.CreateTerrainRenderer then
         ApplyLayout()
         local cluster = MinimapCluster
         local manager = EditModeManagerFrame
-        if mode and not previousMode and not InCombatLockdown() and cluster and cluster.ApplySystemAnchor
+        if (mode == nil) ~= (previousMode == nil) and not InCombatLockdown() and cluster and cluster.ApplySystemAnchor
             and cluster.systemInfo and cluster.systemInfo.anchorInfo
             and manager and not manager:IsEditModeActive() then
-            -- The native fallback can clamp the frame during login before
-            -- the right render mode is ready. Restore Edit Mode's anchor.
+            -- Reapply Edit Mode's anchor with the current canvas limits.
             cluster:ApplySystemAnchor()
         end
     end)
@@ -469,23 +491,32 @@ end
 local function RefreshSettingsControls()
     refreshingControls = true
     local width, height = GetMapDimension("width"), GetMapDimension("height")
+    local dayNightSize = GetDayNightSize()
     for _, controls in ipairs(settingsControls) do
         controls.spacing:SetValue(GetSpacing())
         controls.width:SetValue(width)
         controls.height:SetValue(height)
+        controls.dayNightSize:SetValue(dayNightSize)
         controls.spacingText:SetText("Spacing: " .. GetSpacing() .. " px")
         controls.widthText:SetText("Width: " .. width .. " px")
         controls.heightText:SetText("Height: " .. height .. " px")
+        controls.dayNightSizeText:SetText("Day/night icon size: " .. dayNightSize .. "%")
         controls.squarePreset:Select(width == height)
         controls.rectanglePreset:Select(math.abs(height - width * 3 / 4) <= 0.5)
-        controls.link:SetText(IsAspectLinked() and "Aspect ratio: Linked" or "Aspect ratio: Unlinked")
-        controls.link:Select(IsAspectLinked())
+        local linked = IsAspectLinked()
+        controls.link:Select(linked)
+        controls.link.connector:SetAlpha(linked and 1 or 0)
+        for _, mark in ipairs(controls.link.breakMarks) do mark:SetAlpha(linked and 0 or 1) end
         controls.alignButtons:SetChecked(AlignAddonButtons())
         controls.questAreaFix:SetChecked(QuestAreaFixEnabled())
+        controls.dayNight:SetChecked(EnabledByDefault("showDayNight"))
+        controls.rightClick:SetChecked(EnabledByDefault("rightClickSettings"))
+        controls.customTerrain:SetChecked(EnabledByDefault("customTerrain"))
         for _, group in ipairs(controls.positions) do
             local selected = GetPositionSetting(group.key, group.choices, group.default)
-            for _, button in ipairs(group.buttons) do
-                button:Select(button.value == selected)
+            if group.selected ~= selected then
+                group.selected = selected
+                group.dropdown:GenerateMenu()
             end
         end
     end
@@ -494,10 +525,10 @@ end
 
 local function CreateSettingsControls(parent, prefix)
     local controls = {}
-    SettingsText(parent, "MAP LAYOUT", 0, 0)
-    SettingsText(parent, "BUTTON POSITIONS", 286, 0)
+    SettingsText(parent, "MAP SETTINGS", 0, 0)
+    SettingsText(parent, "MAP ICONS", 286, 0)
     local function ShapePreset(suffix, label, x, ratio, tooltip)
-        local button = SettingsButton(parent, prefix .. suffix, label, 110, x, -20)
+        local button = SettingsButton(parent, prefix .. suffix, label, 110, x, -126)
         button:SetScript("OnClick", function()
             AggeMinimapDB = type(AggeMinimapDB) == "table" and AggeMinimapDB or {}
             AggeMinimapDB.linkAspect, AggeMinimapDB.aspectRatio = true, ratio
@@ -525,12 +556,12 @@ local function CreateSettingsControls(parent, prefix)
     local divider = parent:CreateTexture(nil, "BACKGROUND")
     divider:SetColorTexture(0.65, 0.45, 0.2, 0.45)
     divider:SetPoint("TOPLEFT", 262, 0)
-    divider:SetSize(1, 304)
-    local function Slider(suffix, key, offset, minimum, maximum, low, high)
+    divider:SetSize(1, 354)
+    local function Slider(suffix, key, offset, minimum, maximum, low, high, x, width)
         local name = prefix .. suffix
         local slider = CreateFrame("Slider", name, parent, "OptionsSliderTemplate")
-        slider:SetPoint("TOPLEFT", 8, offset)
-        slider:SetWidth(226)
+        slider:SetPoint("TOPLEFT", x or 8, offset)
+        slider:SetWidth(width or 226)
         slider:SetMinMaxValues(minimum, maximum)
         slider:SetValueStep(1)
         slider:SetObeyStepOnDrag(true)
@@ -552,11 +583,47 @@ local function CreateSettingsControls(parent, prefix)
         end)
         return slider, _G[name .. "Text"]
     end
-    controls.width, controls.widthText = Slider("Width", "width", -64, 160, 360, "160", "360")
-    SettingsText(parent, "Default: 200 px", 8, -94, "GameFontHighlightSmall")
-    controls.height, controls.heightText = Slider("Height", "height", -128, 160, 360, "160", "360")
-    SettingsText(parent, "Default: 200 px", 8, -158, "GameFontHighlightSmall")
-    controls.link = SettingsButton(parent, prefix .. "LinkAspect", "", 226, 8, -184)
+    local dimensionLow, dimensionHigh = tostring(minMapDimension), tostring(maxMapDimension)
+    controls.width, controls.widthText =
+        Slider("Width", "width", -170, minMapDimension, maxMapDimension, dimensionLow, dimensionHigh)
+    SettingsText(parent, "Default: 200 px", 8, -200, "GameFontHighlightSmall")
+    controls.height, controls.heightText =
+        Slider("Height", "height", -234, minMapDimension, maxMapDimension, dimensionLow, dimensionHigh)
+    SettingsText(parent, "Default: 200 px", 8, -264, "GameFontHighlightSmall")
+    controls.link = SettingsButton(parent, prefix .. "LinkAspect", "", 22, 0, 0)
+    controls.link:ClearAllPoints()
+    controls.link:SetPoint("CENTER", controls.width, "RIGHT", 15, -32)
+    local function LinkStroke(x1, y1, x2, y2, gold)
+        local line = controls.link:CreateLine(nil, "OVERLAY")
+        line:SetStartPoint("CENTER", controls.link, x1, y1)
+        line:SetEndPoint("CENTER", controls.link, x2, y2)
+        line:SetThickness(1.5)
+        if gold then line:SetColorTexture(1, 0.82, 0.38, 1)
+        else line:SetColorTexture(0.72, 0.66, 0.53, 1) end
+        return line
+    end
+    local loop = {{-2, 2}, {-3.5, 3.5}, {-3.5, 8}, {-2, 9.5}, {2, 9.5}, {3.5, 8}, {3.5, 3.5}, {2, 2}}
+    for _, direction in ipairs({1, -1}) do
+        for index = 2, #loop do
+            local first, last = loop[index - 1], loop[index]
+            LinkStroke(first[1], direction * first[2], last[1], direction * last[2], true)
+        end
+        LinkStroke(-10, direction * 32, 0, direction * 32)
+        LinkStroke(0, direction * 32, 0, direction * 18)
+    end
+    controls.link.connector = LinkStroke(0, -5, 0, 5, true)
+    controls.link.breakMarks = {LinkStroke(-7, 2, -4, 0), LinkStroke(4, 0, 7, -2)}
+    controls.link:HookScript("OnEnter", function(self)
+        local linked = IsAspectLinked()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(linked and "Width and height linked" or "Width and height unlinked", 1, 0.82, 0)
+        GameTooltip:AddLine(linked and "Click to resize each dimension independently."
+            or "Click to keep the current proportions when resizing.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    controls.link:HookScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     controls.link:SetScript("OnClick", function()
         local linked = IsAspectLinked()
         local ratio = GetMapDimension("width") / GetMapDimension("height")
@@ -565,36 +632,63 @@ local function CreateSettingsControls(parent, prefix)
         AggeMinimapDB.aspectRatio = not linked and ratio or nil
         RefreshSettingsControls()
     end)
-    SettingsText(parent, "Default: linked. Click to toggle.", 8, -218, "GameFontHighlightSmall")
-    controls.spacing, controls.spacingText = Slider("Spacing", "spacing", -266, -20, 40, "-20", "40")
-    SettingsText(parent, "Default: 0 px. Negative overlaps header.", 8, -296, "GameFontHighlightSmall")
+    controls.spacing, controls.spacingText =
+        Slider("Spacing", "spacing", -317, minSpacing, maxSpacing, tostring(minSpacing), tostring(maxSpacing))
+    SettingsText(parent, "Default: 0 px. Negative overlaps header.", 8, -347, "GameFontHighlightSmall")
     controls.positions = {}
-    local function PositionButtons(key, choices, default, title, labels, y)
-        SettingsText(parent, title, 286, y, "GameFontHighlightSmall")
-        local group = {key = key, choices = choices, default = default, buttons = {}}
-        for index, choice in ipairs(choices) do
-            local button = SettingsButton(parent, prefix .. key .. choice, labels[index], 130,
-                286 + (index - 1) % 2 * 136, y - 23 - math.floor((index - 1) / 2) * 34)
-            button.value = choice
-            button:SetScript("OnClick", function()
-                AggeMinimapDB = type(AggeMinimapDB) == "table" and AggeMinimapDB or {}
-                AggeMinimapDB[key] = choice
-                RefreshSettingsControls()
-                ApplyLayout()
-            end)
-            table.insert(group.buttons, button)
+    local function PositionDropdown(key, choices, default, title, labels, y)
+        local dropdown = CreateFrame("DropdownButton", prefix .. key, parent, "WowStyle1DropdownTemplate")
+        dropdown:SetPoint("TOPLEFT", 428, y)
+        dropdown:SetWidth(124)
+        local label = SettingsText(parent, title, 286, y, "GameFontHighlightSmall")
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", dropdown, "LEFT", -142, 0)
+        local function IsSelected(choice)
+            return GetPositionSetting(key, choices, default) == choice
         end
-        table.insert(controls.positions, group)
+        local function Select(choice)
+            AggeMinimapDB = type(AggeMinimapDB) == "table" and AggeMinimapDB or {}
+            AggeMinimapDB[key] = choice
+            RefreshSettingsControls()
+            ApplyLayout()
+        end
+        dropdown:SetupMenu(function(_, menu)
+            for index, choice in ipairs(choices) do
+                menu:CreateRadio(labels[index], IsSelected, Select, choice)
+            end
+        end)
+        table.insert(controls.positions, {key = key, choices = choices, default = default, dropdown = dropdown})
     end
-    PositionButtons("sunCorner", sunCorners, "TOPLEFT", "Sun / moon corner",
-        {"Top left", "Top right", "Bottom left", "Bottom right"}, -31)
-    PositionButtons("zoomSide", zoomSides, "LEFT", "Zoom button edge",
-        {"Left", "Right", "Top", "Bottom"}, -145)
+    local function Toggle(suffix, label, key, x, y, apply)
+        local checkbox = CreateFrame("CheckButton", prefix .. suffix, parent, "UICheckButtonTemplate")
+        checkbox:SetSize(26, 26)
+        checkbox:SetPoint("TOPLEFT", x, y)
+        checkbox:SetHitRectInsets(0, -226, 0, 0)
+        SettingsText(parent, label, x + 26, y - 6, "GameFontHighlightSmall")
+        checkbox:SetScript("OnClick", function(self)
+            AggeMinimapDB = type(AggeMinimapDB) == "table" and AggeMinimapDB or {}
+            AggeMinimapDB[key] = self:GetChecked()
+            RefreshSettingsControls()
+            if apply then ApplyLayout() end
+        end)
+        return checkbox
+    end
+    controls.dayNight = Toggle("ShowDayNight", "Show day/night icon", "showDayNight", 284, -27, true)
+    PositionDropdown("sunCorner", sunCorners, "TOPLEFT", "Day/night icon position",
+        {"Top left", "Top right", "Bottom left", "Bottom right"}, -64)
+    controls.dayNightSize, controls.dayNightSizeText =
+        Slider("DayNightSize", "dayNightSize", -122, 50, 150, "50%", "150%", 286, 266)
+    PositionDropdown("zoomSide", zoomSides, "LEFT", "Zoom button position",
+        {"Left", "Right", "Top", "Bottom"}, -159)
+    SettingsText(parent, "TERRAIN", 286, -232)
+    controls.customTerrain = Toggle("CustomTerrain", "Use custom terrain rendering", "customTerrain", 284, -253, true)
+    SettingsText(parent, "Native terrain may need a screen-edge inset.", 310, -283, "GameFontHighlightSmall")
+    controls.rightClick = Toggle("RightClickSettings", "Right-click to open settings", "rightClickSettings", 0, -27)
     controls.alignButtons = CreateFrame("CheckButton", prefix .. "AlignAddonButtons", parent, "UICheckButtonTemplate")
     controls.alignButtons:SetSize(26, 26)
-    controls.alignButtons:SetPoint("TOPLEFT", 280, -259)
-    controls.alignButtons:SetHitRectInsets(0, -246, 0, 0)
-    SettingsText(parent, "Minimap icon compatibility fix", 310, -265, "GameFontHighlightSmall")
+    controls.alignButtons:SetPoint("TOPLEFT", 284, -192)
+    controls.alignButtons:SetHitRectInsets(0, -226, 0, 0)
+    SettingsText(parent, "Minimap icon compatibility fix", 310, -198, "GameFontHighlightSmall")
     controls.alignButtons:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Minimap icon compatibility fix", 1, 0.82, 0)
@@ -616,9 +710,9 @@ local function CreateSettingsControls(parent, prefix)
     end)
     controls.questAreaFix = CreateFrame("CheckButton", prefix .. "QuestAreaFix", parent, "UICheckButtonTemplate")
     controls.questAreaFix:SetSize(26, 26)
-    controls.questAreaFix:SetPoint("TOPLEFT", 280, -293)
-    controls.questAreaFix:SetHitRectInsets(0, -246, 0, 0)
-    SettingsText(parent, "Quest-area outline fix", 310, -299, "GameFontHighlightSmall")
+    controls.questAreaFix:SetPoint("TOPLEFT", 0, -59)
+    controls.questAreaFix:SetHitRectInsets(0, -226, 0, 0)
+    SettingsText(parent, "Quest-area outline fix", 26, -65, "GameFontHighlightSmall")
     controls.questAreaFix:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Quest-area outline fix (experimental)", 1, 0.82, 0)
@@ -637,11 +731,11 @@ local function CreateSettingsControls(parent, prefix)
     end)
     local footer = parent:CreateTexture(nil, "BACKGROUND")
     footer:SetColorTexture(0.65, 0.45, 0.2, 0.45)
-    footer:SetPoint("TOPLEFT", 0, -331)
+    footer:SetPoint("TOPLEFT", 0, -366)
     footer:SetSize(552, 1)
-    SettingsText(parent, "Saved automatically for your account.", 0, -349, "GameFontHighlightSmall")
-    SettingsText(parent, "Layout changes apply after combat.", 0, -367, "GameFontHighlightSmall")
-    local reset = SettingsButton(parent, prefix .. "ResetDefaults", "Reset defaults", 140, 286, -347)
+    SettingsText(parent, "Saved automatically for your account.", 0, -384, "GameFontHighlightSmall")
+    SettingsText(parent, "Layout changes apply after combat.", 0, -402, "GameFontHighlightSmall")
+    local reset = SettingsButton(parent, prefix .. "ResetDefaults", "Reset defaults", 140, 286, -382)
     reset:SetScript("OnClick", function()
         AggeMinimapDB = type(AggeMinimapDB) == "table" and AggeMinimapDB or {}
         AggeMinimapDB.size = nil
@@ -651,6 +745,9 @@ local function CreateSettingsControls(parent, prefix)
         AggeMinimapDB.sunCorner, AggeMinimapDB.zoomSide = "TOPLEFT", "LEFT"
         AggeMinimapDB.alignAddonButtons = true
         AggeMinimapDB.questAreaFix = false
+        AggeMinimapDB.showDayNight, AggeMinimapDB.rightClickSettings = true, true
+        AggeMinimapDB.dayNightSize = 100
+        AggeMinimapDB.customTerrain = true
         RefreshSettingsControls()
         ApplyLayout()
     end)
@@ -677,7 +774,7 @@ local function OpenSettings()
             panel.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
             panel.Bg:SetVertexColor(0.65, 0.65, 0.65)
         end
-        panel:SetSize(600, 470)
+        panel:SetSize(600, 505)
         panel:SetPoint("CENTER")
         panel:SetFrameStrata("DIALOG")
         -- Raise the whole window together, including its background and child
@@ -698,9 +795,9 @@ local function OpenSettings()
         panel:SetScript("OnHide", function() panel:StopMovingOrSizing() end)
         local content = CreateFrame("Frame", nil, panel)
         content:SetPoint("TOPLEFT", 24, -55)
-        content:SetSize(552, 390)
+        content:SetSize(552, 425)
         CreateSettingsControls(content, "AggeMinimap")
-        local done = SettingsButton(panel, nil, "Done", 100, 476, -402)
+        local done = SettingsButton(panel, nil, "Done", 100, 476, -437)
         done:SetScript("OnClick", function() panel:Hide() end)
         panel:SetScript("OnShow", RefreshSettingsControls)
         table.insert(UISpecialFrames, "AggeMinimapSettings")
@@ -725,7 +822,7 @@ local function RegisterSettings()
     panel:SetScript("OnShow", function(self)
         if not self.controls then
             local content = CreateFrame("Frame", nil, self)
-            content:SetSize(552, 390)
+            content:SetSize(552, 425)
             content:SetPoint("TOPLEFT", 16, -40)
             self.controls = CreateSettingsControls(content, "AggeMinimapOptions")
         end
@@ -789,7 +886,7 @@ local function ApplyStyle()
     map:EnableMouseWheel(true) -- Forever already implements mouse-wheel zoom.
     if map ~= hookedMap then
         map:HookScript("OnMouseUp", function(_, button)
-            if button == "RightButton" then
+            if button == "RightButton" and EnabledByDefault("rightClickSettings") then
                 OpenSettings()
             elseif button == "LeftButton" and map.PingLocation and map.GetEffectiveScale then
                 -- Blizzard's handler rejects square/rectangle corners outside
